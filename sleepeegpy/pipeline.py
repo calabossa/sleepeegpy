@@ -376,6 +376,116 @@ class ICAPipe(BasePipe):
 
 
 @define(kw_only=True)
+class CSDPipe(BasePipe):
+    """Currect Source Density pipeline element.
+
+    Computes CSD according to the MNE implementation.
+    """
+    
+    def _assess_CSD(self, raw_orig, raw_csd, sample_duration=300, n_samples=3):
+        if np.isnan(raw_csd.get_data()).any():
+            print("\n\n !! Warning: CSD contains NaNs !!\n")
+        else:
+            print("\n\nNo NaNs in result\n")
+        
+        bands: dict = {
+            "Delta": (0, 3.99),
+            "Theta": (4, 7.99),
+            "Alpha": (8, 12.49),
+            "Sigma": (12.5, 15),
+            "Beta": (12.5, 29.99)
+        }
+            
+        total_duration = raw_orig.times[-1]
+        np.random.seed(123)  
+        max_start = total_duration - sample_duration
+        start_times = np.sort(np.random.uniform(0, max_start, n_samples))
+        
+        orig_samples = []
+        csd_samples = []
+        for i, start_time in enumerate(start_times):
+            # print(f"  Sample {i+1}/{len(start_times)}: {start_time/3600:.1f}h - {(start_time+sample_duration)/3600:.1f}h")
+            # Get part of data (otherwise it runs forever..)
+            orig_crop = raw_orig.copy().crop(tmin=start_time, tmax=start_time+sample_duration)
+            csd_crop = raw_csd.copy().crop(tmin=start_time, tmax=start_time+sample_duration)
+            orig_samples.append(orig_crop)
+            csd_samples.append(csd_crop)
+            
+        if len(orig_samples) > 1:
+            orig_sampled = mne.concatenate_raws(orig_samples, preload=True)
+            csd_sampled = mne.concatenate_raws(csd_samples, preload=True)
+        else:
+            orig_sampled = orig_samples[0]
+            csd_sampled = csd_samples[0]
+        
+        # Spatial correls
+        for band_name, (low_freq, high_freq) in bands.items():
+            print(f"\n{band_name.upper()} BAND ({low_freq}-{high_freq} Hz):")
+            
+            orig_filt = orig_sampled.copy().filter(low_freq, high_freq, verbose=False)
+            csd_filt = csd_sampled.copy().filter(low_freq, high_freq, verbose=False)
+            orig_data = orig_filt.get_data()
+            csd_data = csd_filt.get_data()
+            
+            # should be reduced (volume conduction reduction)
+            front_channels = [ch for ch in ['E38', 'E34', 'E28', 'E22', 'E14', 'E13', 'E12', 'E29', 'E23', 'E15', 'E6', 'E5'] if ch in raw_orig.ch_names]
+            center_channels = [ch for ch in ['E81', 'EE90', 'E45', 'E132', 'E131', 'E80', 'E9', 'E186'] if ch in raw_orig.ch_names]
+            
+            if front_channels and center_channels:
+                front_idx = [raw_orig.ch_names.index(ch) for ch in front_channels]
+                back_idx = [raw_orig.ch_names.index(ch) for ch in center_channels]
+                
+                orig_front_back_corr = []
+                csd_front_back_corr = []
+                
+                for f_idx in front_idx:
+                    for b_idx in back_idx:
+                        orig_corr = np.corrcoef(orig_data[f_idx], orig_data[b_idx])[0,1]
+                        csd_corr = np.corrcoef(csd_data[f_idx], csd_data[b_idx])[0,1]
+                        orig_front_back_corr.append(abs(orig_corr))
+                        csd_front_back_corr.append(abs(csd_corr))
+                
+                orig_mean_corr = np.mean(orig_front_back_corr)
+                csd_mean_corr = np.mean(csd_front_back_corr)
+                volume_reduction = (orig_mean_corr - csd_mean_corr) / orig_mean_corr * 100
+                
+                print(f"  Volume conduction reduction: {volume_reduction:.1f}%")
+                print(f"  Original front-back correlation: {orig_mean_corr:.3f}")
+                print(f"  CSD front-back correlation: {csd_mean_corr:.3f}")    
+    
+    def _confirm_CSD(self):
+        while True:
+            response = input("Do you approve the CSD based on the above assessment? (y/n): ").lower().strip()
+            if response in ['y', 'yes']:
+                return True
+            elif response in ['n', 'no']:
+                return False
+            else:
+                print("Please enter 'y' for yes (CSD will be applied) or 'n' for no (CSD will not be applied).")
+        
+    @logger_wraps()
+    def run_CSD(self,
+        sphere: str = 'auto',
+        lambda2: float = 1e-06,
+        stiffness=3,
+        n_legendre_terms=50,
+        **kwargs):
+
+        self.mne_raw.load_data()
+        raw_orig = self.mne_raw.copy()
+        raw_csd = mne.preprocessing.compute_current_source_density(self.mne_raw, sphere, lambda2, stiffness, n_legendre_terms, **kwargs)
+        
+        self._assess_CSD(raw_orig, raw_csd)
+        confirmation = self._confirm_CSD()
+        if confirmation:
+            print('\nApplying CSD results. You still need to save the file.\n')
+            self.mne_raw._data = raw_csd._data
+            self.mne_raw.info = raw_csd.info.copy()
+        else:
+            print('\nAborting, not applying CSD results. You can re-run with different parameters.\n')
+
+
+@define(kw_only=True)
 class SpectralPipe(BaseHypnoPipe, SpectrumPlots):
     """The spectral analyses pipeline element.
 
