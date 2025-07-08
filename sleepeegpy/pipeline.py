@@ -433,25 +433,25 @@ class CSDPipe(BasePipe):
             
             if front_channels and center_channels:
                 front_idx = [raw_orig.ch_names.index(ch) for ch in front_channels]
-                back_idx = [raw_orig.ch_names.index(ch) for ch in center_channels]
+                cntr_idx = [raw_orig.ch_names.index(ch) for ch in center_channels]
                 
-                orig_front_back_corr = []
-                csd_front_back_corr = []
+                orig_front_cntr_corr = []
+                csd_front_cntr_corr = []
                 
                 for f_idx in front_idx:
-                    for b_idx in back_idx:
+                    for b_idx in cntr_idx:
                         orig_corr = np.corrcoef(orig_data[f_idx], orig_data[b_idx])[0,1]
                         csd_corr = np.corrcoef(csd_data[f_idx], csd_data[b_idx])[0,1]
-                        orig_front_back_corr.append(abs(orig_corr))
-                        csd_front_back_corr.append(abs(csd_corr))
+                        orig_front_cntr_corr.append(abs(orig_corr))
+                        csd_front_cntr_corr.append(abs(csd_corr))
                 
-                orig_mean_corr = np.mean(orig_front_back_corr)
-                csd_mean_corr = np.mean(csd_front_back_corr)
+                orig_mean_corr = np.mean(orig_front_cntr_corr)
+                csd_mean_corr = np.mean(csd_front_cntr_corr)
                 volume_reduction = (orig_mean_corr - csd_mean_corr) / orig_mean_corr * 100
                 
                 print(f"  Volume conduction reduction: {volume_reduction:.1f}%")
-                print(f"  Original front-back correlation: {orig_mean_corr:.3f}")
-                print(f"  CSD front-back correlation: {csd_mean_corr:.3f}")    
+                print(f"  Original front-center correlation: {orig_mean_corr:.3f}")
+                print(f"  CSD front-center correlation: {csd_mean_corr:.3f}")    
     
     def _confirm_CSD(self):
         while True:
@@ -469,6 +469,7 @@ class CSDPipe(BasePipe):
         lambda2: float = 1e-06,
         stiffness=3,
         n_legendre_terms=50,
+        user_confirmation=True,
         **kwargs):
 
         self.mne_raw.load_data()
@@ -476,13 +477,18 @@ class CSDPipe(BasePipe):
         raw_csd = mne.preprocessing.compute_current_source_density(self.mne_raw, sphere, lambda2, stiffness, n_legendre_terms, **kwargs)
         
         self._assess_CSD(raw_orig, raw_csd)
-        confirmation = self._confirm_CSD()
+        if user_confirmation:
+            confirmation = self._confirm_CSD()
+        else:
+            confirmation = True;
         if confirmation:
             print('\nApplying CSD results. You still need to save the file.\n')
             self.mne_raw._data = raw_csd._data
             self.mne_raw.info = raw_csd.info.copy()
         else:
-            print('\nAborting, not applying CSD results. You can re-run with different parameters.\n')
+            print('\nAborting, raw data unmodified.\n')
+            
+        return confirmation
 
 
 @define(kw_only=True)
