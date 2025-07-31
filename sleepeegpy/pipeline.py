@@ -453,15 +453,6 @@ class CSDPipe(BasePipe):
                 print(f"  Original front-center correlation: {orig_mean_corr:.3f}")
                 print(f"  CSD front-center correlation: {csd_mean_corr:.3f}")    
     
-    def _confirm_CSD(self):
-        while True:
-            response = input("Do you approve the CSD based on the above assessment? (y/n): ").lower().strip()
-            if response in ['y', 'yes']:
-                return True
-            elif response in ['n', 'no']:
-                return False
-            else:
-                print("Please enter 'y' for yes (CSD will be applied) or 'n' for no (CSD will not be applied).")
         
     @logger_wraps()
     def run_CSD(self,
@@ -469,27 +460,15 @@ class CSDPipe(BasePipe):
         lambda2: float = 1e-06,
         stiffness=3,
         n_legendre_terms=50,
-        user_confirmation=True,
         **kwargs):
 
         self.mne_raw.load_data()
         raw_orig = self.mne_raw.copy()
-        raw_csd = mne.preprocessing.compute_current_source_density(self.mne_raw, sphere, lambda2, stiffness, n_legendre_terms, **kwargs)
-        
-        self._assess_CSD(raw_orig, raw_csd)
-        if user_confirmation:
-            confirmation = self._confirm_CSD()
-        else:
-            confirmation = True;
-        if confirmation:
-            print('\nApplying CSD results. You still need to save the file.\n')
-            self.mne_raw._data = raw_csd._data
-            self.mne_raw.info = raw_csd.info.copy()
-        else:
-            print('\nAborting, raw data unmodified.\n')
+        # Run CSD
+        self.mne_raw = mne.preprocessing.compute_current_source_density(self.mne_raw, sphere, lambda2, stiffness, n_legendre_terms, **kwargs)
+        # Assess volume conduction reduction        
+        self._assess_CSD(raw_orig, self.mne_raw)
             
-        return confirmation
-
 
 @define(kw_only=True)
 class SpectralPipe(BaseHypnoPipe, SpectrumPlots):
