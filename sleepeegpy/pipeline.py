@@ -245,10 +245,30 @@ class CleaningPipe(BasePipe):
                 Defaults to False.
         """
         if len(self.mne_raw.annotations) > 0:
-            self.mne_raw.annotations.save(
-                self.output_dir / self.__class__.__name__ / "annotations.txt",
-                overwrite=overwrite,
-            )
+            if overwrite:
+                self.mne_raw.annotations.save(
+                    self.output_dir / self.__class__.__name__ / "annotations.txt",
+                    overwrite=overwrite,
+                )
+            else:
+                import datetime
+                timestamp = datetime.datetime.now().strftime("%d%b%H%M")
+                txtfile = f"annotations_TEMP_{timestamp}.txt"
+                self.mne_raw.annotations.save(
+                    self.output_dir / self.__class__.__name__ / txtfile,
+                    overwrite=True,
+                )
+
+
+@define(kw_only=True)
+class TempPipe(CleaningPipe):
+    """Temporary pipeline for experimenting with preprocessing parameters.
+
+    Inherits all methods from CleaningPipe but saves elsewhere
+    to avoid overwriting the main cleaned data files.
+
+    """
+    pass
 
 
 @define(kw_only=True)
