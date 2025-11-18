@@ -4,3 +4,5 @@ sleepeegpy.egg-info
 dist
 docs/notebooks
 sleepeegpy/__pycache__
+notebooks/.*
+.claude/
