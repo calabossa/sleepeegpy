@@ -181,7 +181,7 @@ class CleaningPipe(BasePipe):
         p = (
             Path(path)
             if path
-            else self.output_dir / self.__class__.__name__ / "bad_channels.txt"
+            else self._get_pipe_folder() / "bad_channels.txt"
         )
         if os.path.isfile(p):
             with open(p, "r") as f:
@@ -203,7 +203,7 @@ class CleaningPipe(BasePipe):
         p = (
             Path(path)
             if path
-            else self.output_dir / self.__class__.__name__ / "annotations.txt"
+            else self._get_pipe_folder() / "annotations.txt"
         )
         if os.path.isfile(p):
             self.mne_raw.set_annotations(read_annotations(p))
@@ -221,7 +221,7 @@ class CleaningPipe(BasePipe):
         if new_bads:
             from natsort import natsorted
 
-            fpath = self.output_dir / self.__class__.__name__ / "bad_channels.txt"
+            fpath = self._get_pipe_folder() / "bad_channels.txt"
             old_bads = []
             if fpath.exists():
                 with open(fpath, "r") as f:
@@ -247,7 +247,7 @@ class CleaningPipe(BasePipe):
         if len(self.mne_raw.annotations) > 0:
             if overwrite:
                 self.mne_raw.annotations.save(
-                    self.output_dir / self.__class__.__name__ / "annotations.txt",
+                    self._get_pipe_folder() / "annotations.txt",
                     overwrite=overwrite,
                 )
             else:
@@ -255,7 +255,7 @@ class CleaningPipe(BasePipe):
                 timestamp = datetime.datetime.now().strftime("%d%b%H%M")
                 txtfile = f"annotations_TEMP_{timestamp}.txt"
                 self.mne_raw.annotations.save(
-                    self.output_dir / self.__class__.__name__ / txtfile,
+                    self._get_pipe_folder() / txtfile,
                     overwrite=True,
                 )
 
@@ -290,6 +290,7 @@ class ICAPipe(BasePipe):
         prec_pipe: BasePipeType | None = None,
         path_to_eeg: str = "",
         output_dir: str = "",
+        subfolder_name: str | None = None,
         method: str = "fastica",
         n_components: int | float | None = None,
         fit_params: dict | None = None,
@@ -302,6 +303,7 @@ class ICAPipe(BasePipe):
             prec_pipe: Preceding pipe that hands over mne_raw attribute. Defaults to None.
             path_to_eeg: Can be any file type supported by :py:func:`mne:mne.io.read_raw`. Defaults to None.
             output_dir: Path to the directory where the output will be saved. Defaults to None.
+            subfolder_name: Custom name for this pipe's output subfolder. If None, uses class name. Defaults to None.
             method: The ICA method to use in the fit method. Defaults to 'fastica'.
             n_components: Number of principal components (from the pre-whitening PCA step)
                 that are passed to the ICA algorithm during fitting:
@@ -327,11 +329,12 @@ class ICAPipe(BasePipe):
                 **ica_kwargs,
             )
         if prec_pipe is not None:
-            self.__attrs_init__(prec_pipe=prec_pipe, mne_ica=ica)
+            self.__attrs_init__(prec_pipe=prec_pipe, mne_ica=ica, subfolder_name=subfolder_name)
         else:
             self.__attrs_init__(
                 path_to_eeg=path_to_eeg,
                 output_dir=output_dir,
+                subfolder_name=subfolder_name,
                 mne_ica=ica,
             )
         self.mne_raw.load_data()
@@ -391,7 +394,7 @@ class ICAPipe(BasePipe):
             overwrite: Whether to overwrite the file. Defaults to False.
         """
         self.mne_ica.save(
-            self.output_dir / self.__class__.__name__ / fname, overwrite=overwrite
+            self._get_pipe_folder() / fname, overwrite=overwrite
         )
 
 
@@ -665,7 +668,7 @@ class SpectralPipe(BaseHypnoPipe, SpectrumPlots):
 
         r = f"(.+)(?:-psd.h5)"
         dirpath = (
-            Path(dirpath) if dirpath else self.output_dir / self.__class__.__name__
+            Path(dirpath) if dirpath else self._get_pipe_folder()
         )
         for p in dirpath.glob("*psd.h5"):
             m = re.search(r, str(p.name))
@@ -996,10 +999,14 @@ class GrandSpectralPipe(SpectrumPlots):
     @output_dir.validator
     def _validate_output_dir(self, attr, value):
         self.output_dir.mkdir(exist_ok=True)
-        (self.output_dir / self.__class__.__name__).mkdir(exist_ok=True)
+        folder_name = self.subfolder_name if self.subfolder_name is not None else self.__class__.__name__
+        (self.output_dir / folder_name).mkdir(exist_ok=True)
         logger.remove()
         logger.add(sys.stderr, level="INFO")
         logger.add(self.output_dir / "pipeline.log", level="TRACE")
+
+    subfolder_name: str | None = field(default=None)
+    """Custom name for this pipe's output subfolder. If None, uses class name."""
 
     mne_raw: mne.io.Raw = field(init=False)
     """Representative raw object to infer montage"""
@@ -1012,11 +1019,20 @@ class GrandSpectralPipe(SpectrumPlots):
     """Instances of :py:class:`fooof:fooof.FOOOFGroup` per sleep stage.
     """
 
+    def _get_pipe_folder(self):
+        """Returns the path to this pipe's output folder.
+        Uses custom subfolder_name if given, or class name if not given.
+        Returns:
+            Path: The output folder path for this pipe.
+        """
+        folder_name = self.subfolder_name if self.subfolder_name is not None else self.__class__.__name__
+        return self.output_dir / folder_name
+
     def _savefig(self, fname, fig=None, **kwargs):
         if fig is None:
-            plt.savefig(self.output_dir / self.__class__.__name__ / fname, **kwargs)
+            plt.savefig(self._get_pipe_folder() / fname, **kwargs)
         else:
-            fig.savefig(self.output_dir / self.__class__.__name__ / fname, **kwargs)
+            fig.savefig(self._get_pipe_folder() / fname, **kwargs)
 
     @logger_wraps()
     def compute_psd(

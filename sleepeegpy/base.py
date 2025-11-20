@@ -50,10 +50,15 @@ class BasePipe(ABC):
             return self.prec_pipe.output_dir
         raise TypeError("missing 1 required keyword-only argument: 'output_dir'")
 
+    subfolder_name: str | None = field(default=None)
+    """Custom name for this pipe's output subfolder. If None, uses class name."""
+
     @output_dir.validator
     def _validate_output_dir(self, attr, value):
         self.output_dir.mkdir(exist_ok=True)
-        (self.output_dir / self.__class__.__name__).mkdir(exist_ok=True)
+        # Use custom subfolder name if provided, otherwise use class name
+        folder_name = self.subfolder_name if self.subfolder_name is not None else self.__class__.__name__
+        (self.output_dir / folder_name).mkdir(exist_ok=True)
         # Duplicate logging into file.
         logger.remove()
         fmt = "{message}"
@@ -97,6 +102,15 @@ class BasePipe(ABC):
             2,
         )
 
+    def _get_pipe_folder(self):
+        """Returns the path to this pipe's output folder.
+        (custom subfolder_name if given, otherwise class name as before).
+        Returns:
+            Path: The output folder path.
+        """
+        folder_name = self.subfolder_name if self.subfolder_name is not None else self.__class__.__name__
+        return self.output_dir / folder_name
+
     @logger_wraps()
     def interpolate_bads(self, **interp_kwargs):
         """A wrapper for :py:meth:`mne:mne.io.Raw.interpolate_bads`
@@ -120,9 +134,9 @@ class BasePipe(ABC):
 
     def _savefig(self, fname, fig=None, **kwargs):
         if fig is None:
-            plt.savefig(self.output_dir / self.__class__.__name__ / fname, **kwargs)
+            plt.savefig(self._get_pipe_folder() / fname, **kwargs)
         else:
-            fig.savefig(self.output_dir / self.__class__.__name__ / fname, **kwargs)
+            fig.savefig(self._get_pipe_folder() / fname, **kwargs)
 
     def plot(
         self,
@@ -205,8 +219,7 @@ class BasePipe(ABC):
             fname: Filename for the fif file being saved.
             **kwargs: Arguments passed to :py:meth:`mne:mne.io.Raw.save`.
         """
-        fif_folder = self.output_dir / self.__class__.__name__
-        self.mne_raw.save(fif_folder / fname, **kwargs)
+        self.mne_raw.save(self._get_pipe_folder() / fname, **kwargs)
 
     @logger_wraps()
     def set_eeg_reference(self, ref_channels="average", projection=False, **kwargs):
@@ -347,7 +360,7 @@ class BaseHypnoPipe(BasePipe, ABC):
         self._upsample_hypno()
         if save:
             np.savetxt(
-                self.output_dir / self.__class__.__name__ / "predicted_hypno.txt",
+                self._get_pipe_folder() / "predicted_hypno.txt",
                 self.hypno,
                 fmt="%d",
             )
@@ -370,7 +383,7 @@ class BaseHypnoPipe(BasePipe, ABC):
         stats = sleep_statistics(self.hypno_up, self.sf)
         if save:
             with open(
-                self.output_dir / self.__class__.__name__ / "sleep_stats.csv",
+                self._get_pipe_folder() / "sleep_stats.csv",
                 "w",
                 newline="",
             ) as csv_file:
@@ -402,8 +415,7 @@ class BaseEventPipe(BaseHypnoPipe, ABC):
 
     def _save_to_csv(self):
         self.results.summary().to_csv(
-            self.output_dir
-            / self.__class__.__name__
+            self._get_pipe_folder()
             / f"{self.__class__.__name__[:-4].lower()}.csv",
             index=False,
         )
@@ -778,7 +790,7 @@ class BaseEventPipe(BaseHypnoPipe, ABC):
         r = f"{self.__class__.__name__[:-4].lower()}_(.+)(?:-tfr.h5)"
         self.tfrs = dict()
         dirpath = (
-            Path(dirpath) if dirpath else self.output_dir / self.__class__.__name__
+            Path(dirpath) if dirpath else self._get_pipe_folder()
         )
         for p in dirpath.glob("*tfr.h5"):
             m = re.search(r, str(p))
@@ -1129,6 +1141,6 @@ class SpectrumPlots(ABC):
         for stage, spectrum in self.psds.items():
             stage = re.sub(r"[^\w\s-]", "_", stage)
             spectrum.save(
-                self.output_dir / self.__class__.__name__ / f"{stage}-psd.h5",
+                self._get_pipe_folder() / f"{stage}-psd.h5",
                 overwrite=overwrite,
             )
